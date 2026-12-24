@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from flask import jsonify
@@ -155,7 +156,8 @@ def _site_url() -> str:
 @app.route("/healthz")
 @limiter.exempt
 def healthz():
-    return jsonify({"status": "ok"}), 200
+    server = "gunicorn" if "gunicorn" in request.environ.get("SERVER_SOFTWARE", "") else "other"
+    return jsonify({"status": "ok", "server": server}), 200
 
 
 @app.route("/")
@@ -442,5 +444,12 @@ for rule in app.url_map.iter_rules():
     print(rule)
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
+    if os.getenv("RAILWAY_ENVIRONMENT_NAME") == "production" and shutil.which("gunicorn"):
+        print("server=gunicorn", flush=True)
+        os.execvp("gunicorn", [
+            "gunicorn", "--chdir", str(ROOT / "dashboard"),
+            "app:app", "--bind", f"0.0.0.0:{port}", "--workers", "2",
+            "--threads", "4", "--timeout", "120", "--access-logfile", "-",
+        ])
     debug = os.getenv("FLASK_DEBUG", "").strip() == "1"
     app.run(host="0.0.0.0", port=port, debug=debug)
